@@ -321,6 +321,14 @@ def build_site(nodes: list[dict], state: dict, cfg: dict, out_root: Path,
     out = out_root / slug
     out.mkdir(parents=True, exist_ok=True)
     (out / "qr").mkdir(exist_ok=True)
+    # Старые QR-коды чистим: за месяц накапливались тысячи файлов от разных нод
+    # (каждый прогон даёт новый набор), это раздувало и dist, и ветку gh-pages.
+    for old in (out / "qr").glob("*.svg"):
+        if old.name != "sub.svg":
+            try:
+                old.unlink()
+            except OSError:
+                pass
     (out_root / ".nojekyll").write_text("", encoding="utf-8")
 
     nodes = [n for n in nodes if n.get("link")]

@@ -1,10 +1,14 @@
 """Загрузка подписок и быстрый отсев заведомо мёртвых адресов."""
 from __future__ import annotations
 
+import os
+import shutil
 import socket
+import subprocess
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
 
 from .nodes import Node, dedupe, parse_text
 
@@ -12,12 +16,40 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
 
+def _curl_exe() -> str | None:
+    """Системный curl: MSYS-овый в PATH бывает нерабочим (rc=127)."""
+    if os.name == "nt":
+        native = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "curl.exe"
+        if native.exists():
+            return str(native)
+    return shutil.which("curl")
+
+
+def _curl_fetch(url: str, timeout: float, proxy: str = "") -> str:
+    exe = _curl_exe()
+    if not exe:
+        return ""
+    cmd = [exe, "-sS", "--max-time", str(int(timeout))]
+    if proxy:
+        cmd += ["-x", proxy]
+    cmd += ["-A", UA, url]
+    try:
+        res = subprocess.run(cmd, capture_output=True, timeout=timeout + 10)
+    except Exception:                          # noqa: BLE001
+        return ""
+    if res.returncode != 0:
+        return ""
+    return res.stdout.decode("utf-8", "ignore")
+
+
 def fetch_sub(url: str, name: str = "", timeout: int = 25, attempts: int = 2,
-              limit: int = 400) -> tuple[list[Node], str]:
+              limit: int = 400, proxy: str = "") -> tuple[list[Node], str]:
     """Тянет одну подписку. Возвращает (ноды, ошибка).
 
-    Ходим всегда НАПРЯМУЮ (без системного прокси): иначе сервис, запущенный на
-    машине с включённым VPN, качает подписки через собственный туннель.
+    Пути три, по возрастанию «упорности»: urllib напрямую → системный curl
+    напрямую → curl через локальный socks-релей. Это нужно потому, что в сетях с
+    DPI DNS то работает, то нет (`getaddrinfo failed`), а через релей запрос
+    проходит: имя резолвит уже удалённая сторона.
     """
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
@@ -31,11 +63,27 @@ def fetch_sub(url: str, name: str = "", timeout: int = 25, attempts: int = 2,
         except Exception as exc:               # noqa: BLE001
             last = exc
             time.sleep(1.0)
-    return [], f"{type(last).__name__}: {last}"[:160]
+
+    text = _curl_fetch(url, timeout)
+    if text:
+        nodes = parse_text(text, source=name or url)
+        if nodes:
+            print(f"[subs] {name or url}: получено системным curl", flush=True)
+            return nodes[:limit], ""
+
+    if proxy:
+        text = _curl_fetch(url, timeout, proxy)
+        if text:
+            nodes = parse_text(text, source=name or url)
+            if nodes:
+                print(f"[subs] {name or url}: получено через релей {proxy}", flush=True)
+                return nodes[:limit], ""
+
+    return [], f"{type(last).__name__}: {last}"[:160] if last else "пустой ответ"
 
 
 def fetch_all(subs: list[dict], timeout: int = 25, attempts: int = 2,
-              limit: int = 400) -> tuple[list[Node], dict[str, str]]:
+              limit: int = 400, proxy: str = "") -> tuple[list[Node], dict[str, str]]:
     """Все включённые подписки параллельно."""
     active = [s for s in subs if s.get("enabled", True) and s.get("url")]
     errors: dict[str, str] = {}
@@ -44,7 +92,7 @@ def fetch_all(subs: list[dict], timeout: int = 25, attempts: int = 2,
         return nodes, errors
     with ThreadPoolExecutor(max_workers=min(8, len(active))) as pool:
         futs = {pool.submit(fetch_sub, s["url"], s.get("name") or "", timeout,
-                            attempts, limit): s for s in active}
+                            attempts, limit, proxy): s for s in active}
         for fut in as_completed(futs):
             s = futs[fut]
             got, err = fut.result()

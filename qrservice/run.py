@@ -240,9 +240,21 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--serve", type=int, default=0, help="поднять локальный сервер на порту")
     ap.add_argument("--limit", type=int, default=0, help="проверить не больше N нод (для отладки)")
     ap.add_argument("--no-speed", action="store_true", help="без замера скорости")
+    ap.add_argument("--publish-only", action="store_true",
+                    help="только выложить уже собранный dist (без проверки серверов)")
     args = ap.parse_args(argv)
 
     _load_dotenv()
+    if args.publish_only:
+        if not acquire_lock():
+            return 0
+        cfg = env_overrides(load_cfg(Path(args.config)))
+        pub_cfg = cfg.get("publish", {}) or {}
+        from . import publish as pub
+        ok = pub.publish(Path(args.out), str(pub_cfg.get("repo") or ""),
+                         str(pub_cfg.get("branch") or "gh-pages"),
+                         os.environ.get("GITHUB_TOKEN", ""))
+        return 0 if ok else 3
     if not acquire_lock():
         return 0
     cfg = env_overrides(load_cfg(Path(args.config)))
@@ -267,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
         timeout=int(fetch_cfg.get("timeout", 25)),
         attempts=int(fetch_cfg.get("attempts", 2)),
         limit=int(fetch_cfg.get("max_per_sub", 400)),
+        proxy=str((cfg.get("network") or {}).get("proxy") or os.environ.get("PROXYQR_SOCKS") or ""),
     )
     unique = subs.pull(raw_nodes, (cfg.get("probe") or {}).get("kinds"))
     print(f"[start] ссылок {len(raw_nodes)}, уникальных рабочих конфигураций {len(unique)}", flush=True)

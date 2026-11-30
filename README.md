@@ -91,7 +91,35 @@ Get-ScheduledTaskInfo -TaskName 'proxy-qr refresh' | Select-Object LastRunTime,L
 `LastTaskResult: 0` — успех; `0x80070420` — экземпляр всё ещё считается работающим;
 `0x41303` — задача ещё ни разу не запускалась.
 
-## Облачный крон (работает при выключенном ПК)
+### Почему обновления пропадают (и что сделано)
+
+Симптом: сайт жив, задача в планировщике стоит, `LastTaskResult: 0`, а данные
+не обновляются часами. Причина не в коде проверки: в этой сети **GitHub режут
+волнами по 20–40 минут** — `git push` падает с `Recv failure: Connection was reset`,
+а иногда и `api.github.com` отдаёт `WinError 10054`. Подписки в это же время
+качаются нормально, поэтому прогон выглядит успешным.
+
+Что теперь сделано:
+
+| Механизм | Что даёт |
+|---|---|
+| Публикация через **GitHub Data API** (blob → tree → commit → ref) | не зависит от `git` и его TLS-стека |
+| Второй TLS-стек: системный `curl` рядом с OpenSSL | DPI режет один хендшейк, но не оба |
+| Загрузка **только изменившихся** файлов (git-SHA1 считается локально) | 2–3 файла вместо 44, нет `403 secondary rate limit` |
+| Попытки публикации через 0/30/90/240/480 с | переживает окно блокировки до ~8 минут |
+| Отдельная задача **`proxy-qr publish`** каждые 10 минут (`--publish-only`) | публикация не ждёт следующей проверки: как только окно открылось, данные уходят |
+| Отказ публиковать при нуле ссылок | при «нет сети» хорошая страница не превращается в «0 серверов» |
+| Чистка `qr/*.svg` при сборке и удаление мусора в ветке | 3148 файлов → ~45, сайт не пухнет |
+
+Проверить, что обновление идёт:
+
+```powershell
+Get-ScheduledTaskInfo -TaskName 'proxy-qr refresh' | Select-Object LastRunTime,LastTaskResult
+Invoke-WebRequest -UseBasicParsing 'https://mi11enium.github.io/access/k4r8m2xq9t7e/state.json' |
+  Select-Object -ExpandProperty Content | ConvertFrom-Json | Select-Object runs, updated
+```
+
+`runs` должен расти от прогона к прогону, `updated` — быть не старше получаса.
 
 ### CircleCI (рекомендуемый путь)
 
