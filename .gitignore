@@ -12,3 +12,4 @@ dist/
 dist_test/
 logs/
 tests/_out/
+data/

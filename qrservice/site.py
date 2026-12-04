@@ -431,7 +431,6 @@ def build_site(nodes: list[dict], state: dict, cfg: dict, out_root: Path,
     import base64
     (out / "sub.txt").write_text(
         base64.b64encode(links.encode("utf-8")).decode("ascii"), encoding="utf-8")
-    (out / "state.json").write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
 
     # нейтральная заглушка в корне — чтобы каталог не выглядел каталогом ссылок
     if not (out_root / "index.html").exists():

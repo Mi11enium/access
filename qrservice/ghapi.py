@@ -191,15 +191,23 @@ def publish_via_api(dist: Path, repo: str, branch: str, token: str,
     # 3. Blob'ы по одному с паузой: пачка запросов ловит secondary rate limit
     entries: list[dict] = []
     for i, (rel, data) in enumerate(changed):
-        try:
-            body = _call("POST", f"/repos/{repo}/git/blobs", token, {
-                "content": base64.b64encode(data).decode("ascii"),
-                "encoding": "base64",
-            })
-        except GitHubError as exc:
-            print(f"[api-publish] blob {rel} не загрузился: {exc}", flush=True)
-            return False
-        entries.append({"path": rel, "mode": "100644", "type": "blob", "sha": body["sha"]})
+        sha = ""
+        for attempt in (1, 2, 3):
+            try:
+                body = _call("POST", f"/repos/{repo}/git/blobs", token, {
+                    "content": base64.b64encode(data).decode("ascii"),
+                    "encoding": "base64",
+                })
+                sha = body["sha"]
+                break
+            except GitHubError as exc:
+                # Крупные blob'ы DPI рвёт на середине: повторяем, а не сдаёмся
+                print(f"[api-publish] blob {rel} ({len(data)} б) попытка {attempt}: "
+                      f"{str(exc)[:120]}", flush=True)
+                if attempt == 3:
+                    return False
+                time.sleep(3 * attempt)
+        entries.append({"path": rel, "mode": "100644", "type": "blob", "sha": sha})
         if i < len(changed) - 1:
             time.sleep(0.25)
 

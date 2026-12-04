@@ -22,7 +22,8 @@ from pathlib import Path
 from . import core, probe, site, subs
 
 ROOT = Path(__file__).resolve().parent.parent
-STATE_KEEP_DAYS = 7
+STATE_KEEP_DAYS = 3
+STATE_FILE = ROOT / "data" / "state.json"
 LOCK = ROOT / "logs" / "refresh.lock"
 
 
@@ -120,11 +121,16 @@ def env_overrides(cfg: dict) -> dict:
 
 
 def load_state(out_root: Path, slug: str, pages_url: str) -> dict:
-    """История проверок: локальный файл, иначе — прошлый state.json с сайта."""
-    local = out_root / slug / "state.json"
-    if local.exists():
+    """История проверок: локальный файл, иначе — прошлый state.json с сайта.
+
+    Держим её ВНЕ dist: файл истории на 400 нод весит ~380 КБ, а публикация
+    таких blob'ов стабильно рвётся в сетях с DPI («Remote end closed connection»),
+    и тогда не уезжает вообще ничего. Странице история не нужна — она рисуется
+    при сборке, а факты берутся отсюда.
+    """
+    if STATE_FILE.exists():
         try:
-            return json.loads(local.read_text("utf-8"))
+            return json.loads(STATE_FILE.read_text("utf-8"))
         except Exception:                      # noqa: BLE001
             pass
     if pages_url:
@@ -137,6 +143,12 @@ def load_state(out_root: Path, slug: str, pages_url: str) -> dict:
         except Exception as exc:               # noqa: BLE001
             print(f"[state] история недоступна ({exc}) — считаем с нуля", flush=True)
     return {"updated": 0, "runs": 0, "nodes": {}}
+
+
+def save_state(state: dict) -> None:
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, separators=(",", ":")),
+                          encoding="utf-8")
 
 
 def update_state(state: dict, checked: list, now: float) -> dict:
@@ -155,8 +167,8 @@ def update_state(state: dict, checked: list, now: float) -> dict:
     horizon = now - STATE_KEEP_DAYS * 86400
     nodes = {k: v for k, v in nodes.items()
              if float(v.get("last_ok") or 0) >= horizon or k in alive_ids}
-    if len(nodes) > 800:
-        keep = sorted(nodes.items(), key=lambda kv: -(float(kv[1].get("last_ok") or 0)))[:800]
+    if len(nodes) > 400:
+        keep = sorted(nodes.items(), key=lambda kv: -(float(kv[1].get("last_ok") or 0)))[:400]
         nodes = dict(keep)
     return {"updated": int(now), "runs": int(state.get("runs") or 0) + 1, "nodes": nodes}
 
@@ -306,6 +318,7 @@ def main(argv: list[str] | None = None) -> int:
     now = time.time()
     state = load_state(out_root, slug, pages_url)
     state = update_state(state, tcp_alive, now)
+    save_state(state)
 
     max_nodes = int(site_cfg.get("max_nodes", 40))
     # Список = живые сейчас + те, что работали недавно и в этой проверке просто не
