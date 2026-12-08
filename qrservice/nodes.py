@@ -126,7 +126,12 @@ def _apply_stream(node: Node, q: dict[str, str]) -> None:
     node.host = q.get("host") or ""
     node.path = q.get("path") or ""
     node.mode = q.get("mode") or ""
-    if node.network == "xhttp":
+    if node.network == "grpc":
+        # В share-ссылке имя gRPC-сервиса живёт в serviceName (иногда в path).
+        # Без него Xray поднимает outbound с пустым serviceName и нода не работает —
+        # при этом TCP-порт открыт, поэтому «мёртвой» она выглядит только на пробе.
+        node.path = q.get("servicename") or q.get("path") or ""
+    elif node.network == "xhttp":
         node.xhttp_extra = q.get("extra") or ""
 
 

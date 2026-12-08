@@ -13,6 +13,7 @@ SAMPLES = [
     "vmess://eyJhZGQiOiJleGFtcGxlLm9yZyIsInBvcnQiOiI0NDMiLCJpZCI6ImFiY2RlZjEyMzQiLCJuZXQiOiJ3cyIsInRscyI6InRscyIsInBhdGgiOiIvd3MiLCJob3N0IjoiZXhhbXBsZS5vcmciLCJwcyI6IldTLXRlc3QifQ==",
     "trojan://password123@tro.example.com:8443?security=tls&sni=tro.example.com&type=grpc&path=svc#Trojan-test",
     "ss://YWVzLTI1Ni1nY206cGFzc3dvcmQ=@ss.example.net:8388#SS-test",
+    "vless://e7cfc7af-3551-4126-ad91-ad6455d4d595@84.23.55.108:443?security=tls&sni=cdn.juk.su&alpn=h2&type=grpc&serviceName=grpc&fp=android#grpc-name",
 ]
 
 
@@ -24,18 +25,20 @@ def main() -> int:
     assert got[1].kind == "vmess" and got[1].network == "ws" and got[1].security == "tls"
     assert got[2].kind == "trojan" and got[2].network == "grpc" and got[2].path == "svc"
     assert got[3].kind == "ss" and got[3].ss_method == "aes-256-gcm", got[3].ss_method
+    assert got[4].network == "grpc" and got[4].path == "grpc", got[4].path
+    assert got[4].fp == "android" and got[4].sni == "cdn.juk.su"
     assert all(n.supported for n in got)
     print("[ok] разбор vless/vmess/trojan/ss")
 
     dup = nodes.dedupe(got + [nodes.parse_uri(SAMPLES[0], "unit")])
-    assert len(dup) == 4, len(dup)
+    assert len(dup) == 5, len(dup)
     print("[ok] дедупликация")
 
     # base64-подписка
     import base64
     blob = base64.b64encode("\n".join(SAMPLES).encode()).decode()
-    assert len(nodes.parse_text(blob, "b64")) == 4
-    assert len(nodes.parse_text("\n".join(SAMPLES), "plain")) == 4
+    assert len(nodes.parse_text(blob, "b64")) == 5
+    assert len(nodes.parse_text("\n".join(SAMPLES), "plain")) == 5
     print("[ok] подписка в base64 и простым текстом")
 
     svg = site.qr_svg(SAMPLES[0], scale=3)
