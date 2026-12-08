@@ -20,6 +20,11 @@
       "url": "https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-2.txt",
       "name": "bypass-2",
       "enabled": true
+    },
+    {
+      "url": "https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/BLACK_VLESS_RUS.txt",
+      "name": "BLACK-RU",
+      "enabled": true
     }
   ],
   "fetch": {
@@ -28,7 +33,11 @@
     "max_per_sub": 400
   },
   "probe": {
-    "kinds": ["vless", "vmess", "trojan"],
+    "kinds": [
+      "vless",
+      "vmess",
+      "trojan"
+    ],
     "tcp_timeout": 3,
     "tcp_workers": 200,
     "batch": 48,
