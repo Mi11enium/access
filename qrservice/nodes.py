@@ -163,10 +163,15 @@ def _parse_trojan(uri: str) -> Node | None:
 
 
 def _parse_vmess(uri: str) -> Node | None:
-    body = _b64(uri.split("://", 1)[1].split("#", 1)[0])
+    raw = uri.split("://", 1)[1]
+    # У части раздач к base64 дописан query: vmess://<b64>?fp=edge — его нужно
+    # отрезать ДО декодирования, иначе JSON не разбирается и нода теряется.
+    raw, _, query = raw.partition("?")
+    body = _b64(raw.split("#", 1)[0])
     if not body:
         return None
     d = json.loads(body)
+    q = _q(query)
     net = str(d.get("net") or "tcp").lower()
     n = Node(kind="vmess",
              remarks=str(d.get("ps") or ""),
@@ -178,7 +183,7 @@ def _parse_vmess(uri: str) -> Node | None:
     n.security = sec if sec in ("tls", "reality") else ""
     n.sni = str(d.get("sni") or d.get("host") or "")
     n.alpn = str(d.get("alpn") or "")
-    n.fp = str(d.get("fp") or "")
+    n.fp = str(d.get("fp") or "") or q.get("fp", "")
     n.pbk = str(d.get("pbk") or "")
     n.sid = str(d.get("sid") or "")
     n.alter_id = int(d.get("aid") or 0)
